@@ -1,0 +1,72 @@
+{
+  "name": "YT NoAds",
+  "identifier": "com.prlk.ytnoads.source",
+  "sourceURL": "https://raw.githubusercontent.com/VoidCoder-ux/yt-noads-apps/main/source.json",
+  "subtitle": "YouTube ve YouTube Music, reklamsız",
+  "description": "YT NoAds ve YTM NoAds. SideStore > Kaynaklar > + ile bu adresi ekleyin.",
+  "iconURL": "https://raw.githubusercontent.com/VoidCoder-ux/yt-noads-apps/main/icons/ytnoads.png",
+  "tintColor": "#FF0033",
+  "apps": [
+    {
+      "name": "YT NoAds",
+      "bundleIdentifier": "com.prlk.ytnoads",
+      "developerName": "VoidCoder",
+      "subtitle": "YouTube, reklamsız",
+      "localizedDescription": "m.youtube.com reklamsız: SponsorBlock, resim içinde resim, yeni video bildirimleri, yayın tarihleri, kaldığın yerden devam, isteğe bağlı Shorts gizleme.",
+      "iconURL": "https://raw.githubusercontent.com/VoidCoder-ux/yt-noads-apps/main/icons/ytnoads.png",
+      "tintColor": "#FF0033",
+      "category": "entertainment",
+      "screenshotURLs": [],
+      "versions": [
+        {
+          "version": "1.38",
+          "buildVersion": "40",
+          "date": "2026-12-13T22:34:25.798Z",
+          "size": 428984,
+          "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytnoads-1.38/YTNoAds.ipa",
+          "minOSVersion": "16.0",
+          "localizedDescription": "YT NoAds 1.38 (derleme 40)"
+        }
+      ],
+      "version": "1.38",
+      "versionDate": "2026-12-13T22:34:25.798Z",
+      "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytnoads-1.38/YTNoAds.ipa",
+      "size": 428984,
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    },
+    {
+      "name": "YTM NoAds",
+      "bundleIdentifier": "com.prlk.ytmusicnoads",
+      "developerName": "VoidCoder",
+      "subtitle": "YouTube Music, reklamsız",
+      "localizedDescription": "music.youtube.com reklamsız ve arka planda çalan: kilit ekranında şarkı bilgisi, \"uygulamada aç\" yönlendirmeleri kapalı, müzik videoları 360p.",
+      "iconURL": "https://raw.githubusercontent.com/VoidCoder-ux/yt-noads-apps/main/icons/ytmusic.png",
+      "tintColor": "#FF0033",
+      "category": "entertainment",
+      "screenshotURLs": [],
+      "versions": [
+        {
+          "version": "1.0",
+          "buildVersion": "1",
+          "date": "2026-12-13T22:34:25.798Z",
+          "size": 148790,
+          "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytmusic-1.0/YTMusic.ipa",
+          "minOSVersion": "16.0",
+          "localizedDescription": "YTM NoAds 1.0 (derleme 1)"
+        }
+      ],
+      "version": "1.0",
+      "versionDate": "2026-12-13T22:34:25.798Z",
+      "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytmusic-1.0/YTMusic.ipa",
+      "size": 148790,
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
