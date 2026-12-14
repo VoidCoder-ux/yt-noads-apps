@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.38.3
+// @version      1.39.1
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -1615,6 +1615,32 @@
 
     var lock = { player: null, id: '', level: '', locked: false };
 
+    // --- YouTube'un kendi yeniden yuklemesi (1.39) -----------------------------
+    //
+    // Telefonda olculdu (2026-12-14, iPhone 13, iOS 27.3, oynatici b6fad11a):
+    // cevirdikten sonra (bazen hemen, bazen ~8 sn sonra) oynatici medyayi
+    // kendisi bastan yukluyor (load(), yeni blob, emptied -> loadstart) ve
+    // cogu zaman daha dusuk kalitede donuyor (1080p -> 480p -> 360p).
+    // Kullanicinin gordugu "donen yuvarlak" bu; bizim kodumuz videoyu yeniden
+    // yuklemiyor. Kilit nesnesi ayni video ve seviyeyi gosterdigi icin kilit
+    // geri konmuyordu ve video izlemenin sonuna kadar 360p kaliyordu.
+    // Artik yeniden yuklemenin loadedmetadata aninda (tampon bos, ilk kare
+    // henuz yok: kilit ek bekleme yapmiyor) oynaticinin kalitesi kilidin
+    // altindaysa kilit yeniden konuyor. YouTube israr ederse (or. kendi isi ya
+    // da performans siniri) dongu olmasin: video basina en fazla 3 kez.
+    var MAX_RELOCK = 3;
+    var relocks = Object.create(null);   // video kimligi -> sayi
+    var relockOrder = [];
+    NS.qualityRelocks = 0;               // tani
+
+    function droppedBelow(player, target) {
+        var current = '';
+        try {
+            current = typeof player.getPlaybackQuality === 'function' ? player.getPlaybackQuality() : '';
+        } catch (e) { return false; }
+        return isLevel(current) && rank(current) > rank(target);
+    }
+
     function applyQuality(player, video, reason) {
         if (!player || typeof player.setPlaybackQualityRange !== 'function') return;
         video = video || videoOf(player);
@@ -1639,7 +1665,12 @@
 
         var target = targetQuality(levels, id);
         if (!target) return;
-        if (lock.locked && lock.player === player && lock.id === id && lock.level === target) return;
+        if (lock.locked && lock.player === player && lock.id === id && lock.level === target) {
+            if (reason !== 'yeniden yukleme' || !droppedBelow(player, target) ||
+                (relocks[id] || 0) >= MAX_RELOCK) return;
+            remember(relocks, relockOrder, id, (relocks[id] || 0) + 1);
+            NS.qualityRelocks++;
+        }
 
         try {
             player.setPlaybackQualityRange(target, target);
@@ -1737,7 +1768,9 @@
                 safeApply('yukleme', video);
                 break;
             case 'loadedmetadata':
-                safeApply('', video);
+                // Ayni videoda YouTube'un kendi yeniden yuklemesi de buraya
+                // dusuyor; kalite kilidin altina indiyse kilit geri konuyor.
+                safeApply('yeniden yukleme', video);
                 break;
             case 'seeking':
                 stall.ignoreUntil = now + 2000;

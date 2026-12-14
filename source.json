@@ -19,6 +19,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.39",
+          "buildVersion": "41",
+          "date": "2026-12-14T00:55:08.133Z",
+          "size": 429579,
+          "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytnoads-1.39/YTNoAds.ipa",
+          "minOSVersion": "16.0",
+          "localizedDescription": "YT NoAds 1.39 (derleme 41)"
+        },
+        {
           "version": "1.38",
           "buildVersion": "40",
           "date": "2026-12-13T22:34:25.798Z",
@@ -28,10 +37,10 @@
           "localizedDescription": "YT NoAds 1.38 (derleme 40)"
         }
       ],
-      "version": "1.38",
-      "versionDate": "2026-12-13T22:34:25.798Z",
-      "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytnoads-1.38/YTNoAds.ipa",
-      "size": 428984,
+      "version": "1.39",
+      "versionDate": "2026-12-14T00:55:08.133Z",
+      "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytnoads-1.39/YTNoAds.ipa",
+      "size": 429579,
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
@@ -49,6 +58,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.1",
+          "buildVersion": "2",
+          "date": "2026-12-14T00:55:08.133Z",
+          "size": 149329,
+          "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytmusic-1.1/YTMusic.ipa",
+          "minOSVersion": "16.0",
+          "localizedDescription": "YTM NoAds 1.1 (derleme 2)"
+        },
+        {
           "version": "1.0",
           "buildVersion": "1",
           "date": "2026-12-13T22:34:25.798Z",
@@ -58,10 +76,10 @@
           "localizedDescription": "YTM NoAds 1.0 (derleme 1)"
         }
       ],
-      "version": "1.0",
-      "versionDate": "2026-12-13T22:34:25.798Z",
-      "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytmusic-1.0/YTMusic.ipa",
-      "size": 148790,
+      "version": "1.1",
+      "versionDate": "2026-12-14T00:55:08.133Z",
+      "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytmusic-1.1/YTMusic.ipa",
+      "size": 149329,
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
