@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.40.1
+// @version      1.40.2
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -2590,6 +2590,7 @@
  * YouTube Music'e ozel sayfa betigi (YTM NoAds 1.0).
  *
  *   1. Gorunurluk kalkani: arka planda calma.
+ *   1b. Arka plana geciste WebKit'in durdurdugu klipli sarkiyi surdurme.
  *   2. "YouTube Music uygulamasinda ac" yonlendirmelerini kapatma.
  *
  * Reklamlar burada degil: adblock.js (YT NoAds ile ortak) oynatici cevabindan
@@ -2625,6 +2626,18 @@
     // Sayfaya her zaman "gorunursun" deniyor ve gizlenme olaylari sayfanin
     // dinleyicilerine ulasmadan durduruluyor. Ozellikler prototipte: tarayici
     // gizlenmeyi kendi icinde tutuyor, okuma her zaman bu getter'dan geciyor.
+    // Tarayicinin gercek gorunurlugu (kalkandan once aliniyor): 1b icin.
+    var realVisibility = (function () {
+        try {
+            var d = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
+            return d && typeof d.get === 'function' ? d.get : null;
+        } catch (e) { return null; }
+    })();
+    function reallyHidden() {
+        if (!realVisibility) return false;
+        try { return realVisibility.call(document) === 'hidden'; } catch (e) { return false; }
+    }
+
     function visible(proto, name, value) {
         try {
             Object.defineProperty(proto, name, { configurable: true, get: function () { return value; } });
@@ -2641,12 +2654,96 @@
     ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'freeze', 'blur'].forEach(function (type) {
         var stop = function (event) {
             if (type === 'blur' && event.target !== window && event.target !== document) return;
+            if (type === 'visibilitychange') noteVisibility();
             event.stopImmediatePropagation();
             NS.visibilityBlocked++;
         };
         window.addEventListener(type, stop, true);
         document.addEventListener(type, stop, true);
     });
+
+    // ---------------------------------------------------------------
+    // 1b. Arka plana geciste WebKit'in durdurdugu sarki (YTM 1.3)
+    // ---------------------------------------------------------------
+    //
+    // Kullanici: "bazen arka plana gecince duruyor, kilit ekranindan baslatinca
+    // caliyor". Sebep sayfa degil WebKit'in kendisi (WebKit kaynagi,
+    // MediaSessionManagerIOS.mm): iOS'ta GORUNTU + SES iceren ortam
+    // (VideoAudio) uygulama arka plana gecince ya da ekran kilitlenince
+    // kesintiye ugratilip duraklatiliyor (BackgroundProcessPlaybackRestricted,
+    // SuspendedUnderLockPlaybackRestricted). Yalnizca ses olan sarki (Audio)
+    // bu kurala girmiyor: "bazen" bu. Muzik klibi olan sarkilar duruyor.
+    //
+    // Ayni kaynakta: gizli sayfada sesli calmayi BASLATMAK kullanici hareketi
+    // istiyor, AMA calma bittikten sonraki 10 sn icinde surdurmeye izin var
+    // (isWithinGracePeriodForResumingPlaybackInBackground) ve iOS'ta kesinti
+    // sirasindaki play() reddedilmiyor (InterruptedPlaybackNotPermitted yok).
+    // Kilit ekranindaki "oynat" da ayni yoldan calisiyor.
+    //
+    // Yani: duraklama gizlenmeyle ayni anda geldiyse (kullanicinin dokunusu
+    // olmadan) sarki hemen yeniden baslatiliyor. Gizlenme basina bir kez;
+    // sonradan kilit ekranindan duraklatilan sarkiya dokunulmuyor.
+    var PAIR_BEFORE = 500;    // ms: duraklama gizlenmeden en fazla bu kadar once
+    var PAIR_AFTER = 3000;    // ms: ya da en fazla bu kadar sonra
+    var GESTURE_MS = 1000;    // ms: dokunustan sonraki duraklama kullanicinin
+    var hiddenAt = 0;
+    var resumedThisHide = false;
+    var pausedAt = 0;
+    var pausedEl = null;
+    var gestureAt = 0;
+    NS.backgroundResumes = 0;      // tani: surdurulen sarki
+    NS.backgroundResumeError = ''; // tani: play() reddedildiyse sebebi
+
+    function isMedia(el) {
+        return !!el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO');
+    }
+
+    function noteVisibility() {
+        if (reallyHidden()) {
+            if (!hiddenAt) {
+                hiddenAt = Date.now();
+                resumedThisHide = false;
+                setTimeout(tryResume, 250);
+            }
+        } else {
+            hiddenAt = 0;
+        }
+    }
+
+    function tryResume() {
+        var el = pausedEl;
+        if (!el || resumedThisHide || !hiddenAt) return;
+        var gap = pausedAt - hiddenAt;
+        if (gap < -PAIR_BEFORE || gap > PAIR_AFTER) return;
+        if (!reallyHidden() || !el.paused || el.ended) return;
+        resumedThisHide = true;
+        pausedEl = null;
+        NS.backgroundResumes++;
+        var fail = function (err) { NS.backgroundResumeError = String((err && err.name) || err); };
+        try {
+            var p = el.play();
+            if (p && typeof p.catch === 'function') p.catch(fail);
+        } catch (e) { fail(e); }
+    }
+
+    ['touchend', 'click', 'keydown'].forEach(function (type) {
+        window.addEventListener(type, function () { gestureAt = Date.now(); }, true);
+    });
+    document.addEventListener('pause', function (event) {
+        var el = event.target;
+        if (!isMedia(el)) return;
+        var now = Date.now();
+        if (gestureAt && now - gestureAt < GESTURE_MS) {
+            pausedEl = null;     // kullanici kendisi duraklatti
+            return;
+        }
+        pausedAt = now;
+        pausedEl = el;
+        setTimeout(tryResume, 250);
+    }, true);
+    document.addEventListener('playing', function (event) {
+        if (isMedia(event.target)) pausedEl = null;
+    }, true);
 
     // ---------------------------------------------------------------
     // 2. "Uygulamada ac" yonlendirmeleri

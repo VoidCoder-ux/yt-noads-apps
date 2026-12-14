@@ -67,6 +67,15 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "1.3",
+          "buildVersion": "4",
+          "date": "2026-12-14T14:53:59.159Z",
+          "size": 151565,
+          "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytmusic-1.3/YTMusic.ipa",
+          "minOSVersion": "16.0",
+          "localizedDescription": "YTM NoAds 1.3 (derleme 4)"
+        },
+        {
           "version": "1.2",
           "buildVersion": "3",
           "date": "2026-12-14T01:09:53.714Z",
@@ -94,10 +103,10 @@
           "localizedDescription": "YTM NoAds 1.0 (derleme 1)"
         }
       ],
-      "version": "1.2",
-      "versionDate": "2026-12-14T01:09:53.714Z",
-      "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytmusic-1.2/YTMusic.ipa",
-      "size": 150261,
+      "version": "1.3",
+      "versionDate": "2026-12-14T14:53:59.159Z",
+      "downloadURL": "https://github.com/VoidCoder-ux/yt-noads-apps/releases/download/ytmusic-1.3/YTMusic.ipa",
+      "size": 151565,
       "appPermissions": {
         "entitlements": [],
         "privacy": {}
