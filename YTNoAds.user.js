@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.39.1
+// @version      1.40.1
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -1337,7 +1337,11 @@
             observer.observe(player, { attributes: true, attributeFilter: ['class'] });
             checkForAd();
         }
-        if (player) qualityTick(player);
+        if (player) {
+            qualityTick(player);
+            relockTick(player);
+            stuckTick(player);
+        }
         checkLongStall();
         killEnforcementDialog();
     }
@@ -1624,11 +1628,19 @@
     // Kullanicinin gordugu "donen yuvarlak" bu; bizim kodumuz videoyu yeniden
     // yuklemiyor. Kilit nesnesi ayni video ve seviyeyi gosterdigi icin kilit
     // geri konmuyordu ve video izlemenin sonuna kadar 360p kaliyordu.
-    // Artik yeniden yuklemenin loadedmetadata aninda (tampon bos, ilk kare
-    // henuz yok: kilit ek bekleme yapmiyor) oynaticinin kalitesi kilidin
-    // altindaysa kilit yeniden konuyor. YouTube israr ederse (or. kendi isi ya
-    // da performans siniri) dongu olmasin: video basina en fazla 3 kez.
+    // Yeniden yuklemenin loadedmetadata aninda kalite kilidin altindaysa kilit
+    // geri konuyor, ama HEMEN degil: 1.39 tam o anda kilitliyordu ve telefonda
+    // oynatici "yukleniyor" durumunda takili kaldi (oynatici durum 3, video
+    // duraklatilmis, 20 sn hazir tampon; ayni takilma yeniden yukleme
+    // sirasinda elle kilitlenince de olculdu). YouTube o anda kaldigi saniyeye
+    // sariyor; ikinci bir yeniden yukleme onunla cakisiyor. Artik video
+    // yeniden OYNAMAYA basladiktan RELOCK_DELAY sonra, saniyelik turda
+    // (oynatma surerken kilit ~0.6 sn'lik normal gecis). YouTube israr ederse
+    // (or. kendi isi ya da performans siniri) dongu olmasin: video basina en
+    // fazla 3 kez.
     var MAX_RELOCK = 3;
+    var RELOCK_DELAY = 3000;
+    var pendingRelock = null;            // { player, id, since }
     var relocks = Object.create(null);   // video kimligi -> sayi
     var relockOrder = [];
     NS.qualityRelocks = 0;               // tani
@@ -1639,6 +1651,84 @@
             current = typeof player.getPlaybackQuality === 'function' ? player.getPlaybackQuality() : '';
         } catch (e) { return false; }
         return isLevel(current) && rank(current) > rank(target);
+    }
+
+    function markRelock(video) {
+        var player = playerOf(video);
+        // Kalite bu anda henuz eski gorunebilir; dusus oynama basladiktan
+        // sonra applyQuality icinde kontrol ediliyor.
+        if (!lock.locked || lock.player !== player || !lock.level) return;
+        pendingRelock = { player: player, id: lock.id, since: 0 };
+    }
+
+    /** Saniyelik tur: bekleyen yeniden kilit, video oturduktan sonra. */
+    function relockTick(player) {
+        var p = pendingRelock;
+        if (!p) return;
+        if (p.player !== player || !lock.locked || lock.player !== player || lock.id !== p.id) {
+            pendingRelock = null;
+            return;
+        }
+        var video = videoOf(player);
+        var state = -1;
+        try { state = typeof player.getPlayerState === 'function' ? player.getPlayerState() : -1; } catch (e) { /* yoksay */ }
+        var playing = state === 1 && video && !video.paused && !video.seeking;
+        if (!playing || adShowing()) { p.since = 0; return; }
+        var now = Date.now();
+        if (!p.since) { p.since = now; return; }
+        if (now - p.since < RELOCK_DELAY) return;
+        pendingRelock = null;
+        applyQuality(player, video, 'yeniden kilit');
+    }
+
+    // --- Takili kalan oynatici (1.40) -------------------------------------------
+    //
+    // Telefonda iki kez olculdu: oynatici "yukleniyor" (durum 3) gosteriyor,
+    // video yerinde sayiyor, ama elinde saniyelerce hazir tampon var
+    // (readyState 4, 19-20 sn). Kendiliginden cikmiyor; playVideo() de
+    // cikarmadi, kaldigi yere kucuk bir sarma + playVideo() cikardi. Bu durum
+    // 4 sn surerse ayni sey yapiliyor (en fazla 15 sn'de bir).
+    var STUCK_MS = 4000;
+    var STUCK_COOLDOWN = 15000;
+    var stuck = { t: -1, since: 0, last: 0 };
+    NS.stuckNudges = 0;   // tani
+
+    function bufferedAhead(video) {
+        try {
+            var b = video.buffered, t = video.currentTime;
+            for (var i = 0; b && i < b.length; i++) {
+                if (b.start(i) <= t + 0.1 && b.end(i) > t) return b.end(i) - t;
+            }
+        } catch (e) { /* yoksay */ }
+        return 0;
+    }
+
+    function stuckTick(player) {
+        var video = videoOf(player);
+        if (!video || typeof player.getPlayerState !== 'function' || document.hidden) {
+            stuck.since = 0;
+            return;
+        }
+        var state = -1;
+        try { state = player.getPlayerState(); } catch (e) { /* yoksay */ }
+        var t = Number(video.currentTime);
+        var frozen = state === 3 && video.readyState >= 3 && !video.seeking &&
+            bufferedAhead(video) >= 3 && t === stuck.t && !adShowing();
+        stuck.t = t;
+        if (!frozen) { stuck.since = 0; return; }
+        var now = Date.now();
+        if (!stuck.since) { stuck.since = now; return; }
+        if (now - stuck.since < STUCK_MS || now - stuck.last < STUCK_COOLDOWN) return;
+        stuck.since = 0;
+        stuck.last = now;
+        // Ag beklemesi degil: takilma sayaci kaliteyi dusurmesin.
+        stall.since = 0;
+        stall.ignoreUntil = now + 5000;
+        try {
+            if (typeof player.seekTo === 'function') player.seekTo(t + 0.1, true);
+            if (typeof player.playVideo === 'function') player.playVideo();
+            NS.stuckNudges++;
+        } catch (e) { /* yoksay */ }
     }
 
     function applyQuality(player, video, reason) {
@@ -1666,7 +1756,7 @@
         var target = targetQuality(levels, id);
         if (!target) return;
         if (lock.locked && lock.player === player && lock.id === id && lock.level === target) {
-            if (reason !== 'yeniden yukleme' || !droppedBelow(player, target) ||
+            if (reason !== 'yeniden kilit' || !droppedBelow(player, target) ||
                 (relocks[id] || 0) >= MAX_RELOCK) return;
             remember(relocks, relockOrder, id, (relocks[id] || 0) + 1);
             NS.qualityRelocks++;
@@ -1768,9 +1858,11 @@
                 safeApply('yukleme', video);
                 break;
             case 'loadedmetadata':
+                safeApply('', video);
                 // Ayni videoda YouTube'un kendi yeniden yuklemesi de buraya
-                // dusuyor; kalite kilidin altina indiyse kilit geri konuyor.
-                safeApply('yeniden yukleme', video);
+                // dusuyor; kalite kilidin altina indiyse kilit, video yeniden
+                // oynamaya basladiktan sonra saniyelik turda geri konuyor.
+                markRelock(video);
                 break;
             case 'seeking':
                 stall.ignoreUntil = now + 2000;
