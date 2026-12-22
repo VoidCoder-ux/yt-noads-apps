@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.41.1
+// @version      1.42.1
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -1710,7 +1710,8 @@
 
     function stuckTick(player) {
         var video = videoOf(player);
-        if (!video || typeof player.getPlayerState !== 'function' || document.hidden) {
+        if (!video || typeof player.getPlayerState !== 'function' || document.hidden ||
+            NS.pauseHeld) {   // music.js: kullanicinin duraklatmasi korunuyor
             stuck.since = 0;
             return;
         }
@@ -2716,6 +2717,16 @@
     var pausedAt = 0;
     var pausedEl = null;
     var gestureAt = 0;
+    // 1.5: iOS gecisteki kendi duraklatmasini hatirliyor ve uygulama acilinca
+    // sarkiyi kendisi baslatiyor. Arada biz surdurmus, kullanici da kilit
+    // ekranindan duraklatmissa bu yanlis: uygulamayi acinca sarki kendi kendine
+    // caliyordu (telefonda olculdu; play() cagrisi yok, olay gorunurlukten
+    // ~5 ms once). O duraklatma burada tutuluyor ve geri konuyor.
+    var held = null;
+    var returnedAt = 0;
+    var HOLD_MS = 2000;            // donusten sonra iOS'un baslatmasi beklenen sure
+    NS.heldPauses = 0;             // tani
+    NS.pauseHeld = false;          // adblock.js: takilma kurtarma calistirmasin
     NS.backgroundResumes = 0;      // tani: surdurulen sarki
     NS.backgroundResumeError = ''; // tani: play() reddedildiyse sebebi
 
@@ -2727,13 +2738,63 @@
         if (reallyHidden()) {
             if (!hiddenAt) {
                 hiddenAt = Date.now();
+                returnedAt = 0;
                 resumedThisHide = false;
                 setTimeout(tryResume, 250);
             }
         } else {
+            if (hiddenAt) returnedAt = Date.now();
             hiddenAt = 0;
         }
     }
+
+    function release() {
+        held = null;
+        NS.pauseHeld = false;
+    }
+
+    /** iOS'un baslattigi sarkiyi kullanicinin biraktigi gibi duraklat. */
+    function holdPause(el, tries) {
+        if (held !== el || el.paused) return;
+        if (reallyHidden()) {
+            // Gorunurluk birkac ms sonra geliyor. Gelmiyorsa donus degil
+            // (resim icinde resim dugmesi): kullanici baslatmis.
+            if (tries < 10) setTimeout(function () { holdPause(el, tries + 1); }, 50);
+            else release();
+            return;
+        }
+        if (returnedAt && Date.now() - returnedAt > HOLD_MS) { release(); return; }
+        held = null;
+        NS.pauseHeld = true;
+        NS.heldPauses++;
+        gestureAt = Date.now();     // bu duraklama geri alinmasin
+        var player = document.getElementById('movie_player');
+        try {
+            if (player && typeof player.pauseVideo === 'function') player.pauseVideo();
+            else el.pause();
+        } catch (e) { /* yoksay */ }
+        // Oynatici "yukleniyor"da (durum 3) kaliyor ve 4 sn sonra adblock.js
+        // onu takili sanip calistiriyordu; kucuk bir sarma "duraklatildi"ya
+        // getiriyor (olculdu).
+        setTimeout(function () {
+            if (!NS.pauseHeld || !el.paused) return;
+            try {
+                if (player && typeof player.seekTo === 'function') player.seekTo(el.currentTime + 0.1, true);
+            } catch (e) { /* yoksay */ }
+        }, 300);
+    }
+
+    // Sayfanin ya da bizim baslatmamiz play() ile; iOS'unki degil.
+    try {
+        var mediaProto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+        var nativePlay = mediaProto && mediaProto.play;
+        if (typeof nativePlay === 'function') {
+            mediaProto.play = function () {
+                release();
+                return nativePlay.apply(this, arguments);
+            };
+        }
+    } catch (e) { /* yoksay */ }
 
     function tryResume() {
         var el = pausedEl;
@@ -2752,7 +2813,7 @@
     }
 
     ['touchend', 'click', 'keydown'].forEach(function (type) {
-        window.addEventListener(type, function () { gestureAt = Date.now(); }, true);
+        window.addEventListener(type, function () { gestureAt = Date.now(); held = null; }, true);
     });
     // Kilit ekrani / denetim merkezi / kulaklik dugmesi: YouTube Music'in
     // kaydettigi "pause" isleyicisi cagriliyor (olculdu). WebKit'in kendi
@@ -2777,7 +2838,9 @@
         var el = event.target;
         if (!isMedia(el)) return;
         var now = Date.now();
-        if (gestureAt && now - gestureAt < GESTURE_MS) {
+        var byUser = gestureAt && now - gestureAt < GESTURE_MS;
+        if (hiddenAt && !el.ended && (byUser || resumedThisHide)) held = el;
+        if (byUser) {
             pausedEl = null;     // kullanici kendisi duraklatti
             return;
         }
@@ -2786,7 +2849,9 @@
         setTimeout(tryResume, 250);
     }, true);
     document.addEventListener('playing', function (event) {
-        if (isMedia(event.target)) pausedEl = null;
+        if (!isMedia(event.target)) return;
+        pausedEl = null;
+        if (held === event.target) holdPause(event.target, 0);
     }, true);
 
     // ---------------------------------------------------------------
