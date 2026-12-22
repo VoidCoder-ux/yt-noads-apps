@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.40.2
+// @version      1.41.1
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -1688,9 +1688,14 @@
     // (readyState 4, 19-20 sn). Kendiliginden cikmiyor; playVideo() de
     // cikarmadi, kaldigi yere kucuk bir sarma + playVideo() cikardi. Bu durum
     // 4 sn surerse ayni sey yapiliyor (en fazla 15 sn'de bir).
+    //
+    // 1.41: takilma en cok uygulamaya donunce oluyor (telefonda: ~13 sn askida
+    // kaldiktan sonra; 5 sn'de cozuldu). Donuste sure o andan sayiliyor ve
+    // 1,5 sn yetiyor; ilk ilerleyen karede olagan 4 sn'ye donuluyor.
     var STUCK_MS = 4000;
+    var STUCK_RETURN_MS = 1500;
     var STUCK_COOLDOWN = 15000;
-    var stuck = { t: -1, since: 0, last: 0 };
+    var stuck = { t: -1, since: 0, last: 0, returned: false };
     NS.stuckNudges = 0;   // tani
 
     function bufferedAhead(video) {
@@ -1715,11 +1720,13 @@
         var frozen = state === 3 && video.readyState >= 3 && !video.seeking &&
             bufferedAhead(video) >= 3 && t === stuck.t && !adShowing();
         stuck.t = t;
-        if (!frozen) { stuck.since = 0; return; }
+        if (!frozen) { stuck.since = 0; stuck.returned = false; return; }
         var now = Date.now();
         if (!stuck.since) { stuck.since = now; return; }
-        if (now - stuck.since < STUCK_MS || now - stuck.last < STUCK_COOLDOWN) return;
+        if (now - stuck.since < (stuck.returned ? STUCK_RETURN_MS : STUCK_MS) ||
+            now - stuck.last < STUCK_COOLDOWN) return;
         stuck.since = 0;
+        stuck.returned = false;
         stuck.last = now;
         // Ag beklemesi degil: takilma sayaci kaliteyi dusurmesin.
         stall.since = 0;
@@ -1729,6 +1736,15 @@
             if (typeof player.playVideo === 'function') player.playVideo();
             NS.stuckNudges++;
         } catch (e) { /* yoksay */ }
+    }
+
+    /** Uygulamaya donuldu: takilma suresi bu andan sayilsin. */
+    function noteReturn() {
+        var video = observedPlayer && videoOf(observedPlayer);
+        if (document.hidden || !video) return;
+        stuck.t = Number(video.currentTime);
+        stuck.since = Date.now();
+        stuck.returned = true;
     }
 
     function applyQuality(player, video, reason) {
@@ -1918,7 +1934,10 @@
         lastTickAt = now;
     }
 
-    document.addEventListener('visibilitychange', function () { lastTickAt = 0; }, true);
+    document.addEventListener('visibilitychange', function () {
+        lastTickAt = 0;
+        noteReturn();
+    }, true);
 
     /**
      * pip.js'teki ders burada da uygulaniyor: setInterval bir istisnayi sessizce
@@ -2683,8 +2702,14 @@
     // Yani: duraklama gizlenmeyle ayni anda geldiyse (kullanicinin dokunusu
     // olmadan) sarki hemen yeniden baslatiliyor. Gizlenme basina bir kez;
     // sonradan kilit ekranindan duraklatilan sarkiya dokunulmuyor.
+    //
+    // 1.4: 1.3'te pencere 3 sn'ydi; ekrani kilitleyip hemen duraklatan (ya da
+    // kulakligi cikaran) kullanicinin sarkisi yeniden basliyordu (telefonda
+    // ~2 sn'de olculdu). WebKit'in duraklatmasi ile gizlenme telefonda 0,25 sn
+    // icinde geliyor: pencere 0,5 sn. Ayrica kilit ekrani dugmesi sayfanin
+    // mediaSession isleyicisinden geciyor; o da dokunus sayiliyor.
     var PAIR_BEFORE = 500;    // ms: duraklama gizlenmeden en fazla bu kadar once
-    var PAIR_AFTER = 3000;    // ms: ya da en fazla bu kadar sonra
+    var PAIR_AFTER = 500;     // ms: ya da en fazla bu kadar sonra
     var GESTURE_MS = 1000;    // ms: dokunustan sonraki duraklama kullanicinin
     var hiddenAt = 0;
     var resumedThisHide = false;
@@ -2729,6 +2754,25 @@
     ['touchend', 'click', 'keydown'].forEach(function (type) {
         window.addEventListener(type, function () { gestureAt = Date.now(); }, true);
     });
+    // Kilit ekrani / denetim merkezi / kulaklik dugmesi: YouTube Music'in
+    // kaydettigi "pause" isleyicisi cagriliyor (olculdu). WebKit'in kendi
+    // kesintisi bu yoldan gelmiyor.
+    try {
+        var sessionProto = window.MediaSession && window.MediaSession.prototype;
+        var setHandler = sessionProto && sessionProto.setActionHandler;
+        if (typeof setHandler === 'function') {
+            sessionProto.setActionHandler = function (action, handler) {
+                if ((action !== 'pause' && action !== 'stop') || typeof handler !== 'function') {
+                    return setHandler.call(this, action, handler);
+                }
+                return setHandler.call(this, action, function () {
+                    gestureAt = Date.now();
+                    pausedEl = null;
+                    return handler.apply(this, arguments);
+                });
+            };
+        }
+    } catch (e) { /* yoksay */ }
     document.addEventListener('pause', function (event) {
         var el = event.target;
         if (!isMedia(el)) return;
