@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.42.1
+// @version      1.42.2
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -2861,7 +2861,9 @@
     // Olculen (iPhone kimligiyle):
     //   * sarki acilinca "YouTube Music uygulamasinda ac" penceresi
     //     (ytmusic-popup-container > tp-yt-paper-dialog, "Simdi degil" / "Ac"),
-    //   * yan menude "Uygulamayi Ac" girisi (ytmusic-guide-entry-renderer).
+    //   * yan menude "Uygulamayi Ac" girisi (ytmusic-guide-entry-renderer),
+    //   * 1.6: ust cubukta logonun yaninda "Uygulamayi Ac" dugmesi
+    //     (a.app-install-link). Yalnizca oturum acikken; telefonda olculdu.
     // Siniflari baska pencerelerle ortak (calma listesine ekle vb.): metinle
     // taniniyor. Pencerede YouTube'un kendi "Simdi degil"ine basiliyor ki
     // sayfanin durumu tutarli kalsin; dugme bulunamazsa pencere gizleniyor.
@@ -2920,6 +2922,13 @@
                 hide(entries[j]);
                 NS.promosClosed++;
             }
+        }
+        var links = document.querySelectorAll('a.app-install-link');
+        for (var l = 0; l < links.length; l++) {
+            if (links[l].getAttribute('data-ytna-closed')) continue;
+            links[l].setAttribute('data-ytna-closed', '1');
+            hide(links[l]);
+            NS.promosClosed++;
         }
     }
 
