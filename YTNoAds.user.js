@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.43.2
+// @version      1.44.2
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
