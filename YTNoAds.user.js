@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.47.2
+// @version      1.48.2
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -1268,9 +1268,16 @@
         '.ytp-suggested-action',
         // "ambient/cinematic" arka plan isigi: her karede bulanik bir kopya
         // ciziyor, telefonda bosuna pil ve GPU yakiyor.
+        //
+        // Mobil sayfadaki ogesi ytm-cinematic-container-renderer (1.48).
+        // Videonun altindaki blur(40px) tuvaller 10 sn'de bir yenileniyor ve
+        // telefonda WebKit.GPU surecini bir anligina 65 MB'tan ~380 MB'a
+        // cikariyordu (2027-01-01, iPhone 13). Sinir 300 MB: iOS sureci
+        // olduruyor, video MEDIA_ERR_DECODE ile kesiliyor.
         '#cinematics',
         '.ytp-cinematics',
         'ytd-cinematic-container-renderer',
+        'ytm-cinematic-container-renderer',
         // "Uygulamada ac" / uygulamayi indir seritleri
         'ytm-app-promo-banner',
         '.mobile-topbar-header-app-promo-button'
