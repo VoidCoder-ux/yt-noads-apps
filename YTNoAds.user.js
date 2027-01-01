@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         YT NoAds (Safari)
 // @description  YouTube ve YouTube Music reklamsiz; yayin tarihi, resim-icinde-resim. Uygulamasiz surum.
-// @version      1.44.2
+// @version      1.47.2
 // @match        https://m.youtube.com/*
 // @match        https://www.youtube.com/*
 // @match        https://music.youtube.com/*
@@ -1929,7 +1929,8 @@
         return currentVideoId();
     }
 
-    var lock = { player: null, id: '', level: '', locked: false };
+    // errors: bu videoda, kilit konduktan sonraki cozme hatalari (1.47).
+    var lock = { player: null, id: '', level: '', locked: false, errors: 0 };
 
     // --- YouTube'un kendi yeniden yuklemesi (1.39) -----------------------------
     //
@@ -1993,6 +1994,57 @@
         applyQuality(player, video, 'yeniden kilit');
     }
 
+    // --- Medya hatasindan sonra giden ses (1.47) --------------------------------
+    //
+    // Kullanici: "ikinci kez cevirince ekran kararip geri geliyor ama ses yok".
+    // Telefonda yataya cevirince iOS bazen cozme hatasi veriyor
+    // (MEDIA_ERR_DECODE, kod 3). YouTube ilk hatada medyayi yeniden yukluyor;
+    // ikincisinde bir alt kaliteye iniyor. Kilit alt = ust oldugu icin inecek
+    // kalite bulamiyor ve videoyu bastan aciyor: SESSIZ. Bilgisayarda sahte
+    // hatayla olculdu (2027-01-01): kilitle her seferinde, kilitsiz hic.
+    //
+    // Hata aninda kilidi gevsetmek denendi, KULLANILMADI: bastan acma olmuyor
+    // ama video sonuna kadar 480p ve altinda kaliyor; kilidi geri koymak (bir
+    // basamak asagi bile) bastan acmayi geri getiriyor.
+    //
+    // Ses geri aciliyor: hatadan once sesli olan AYNI video, hatadan sonraki
+    // ilk 'playing'de. Kullanicinin kapattigi ses acilmiyor.
+    //
+    // Siyah ekran: YouTube ikinci hatadan itibaren o kaliteyi eliyor. Elenen
+    // kaliteye yeniden kilitlemek videoyu bastan actiriyor; bu ikinci kez
+    // olunca oynatici olu kaliyor (durum -1, 0p, siyah; dorduncu hatadan sonra
+    // olculdu). MAX_ERRORS hatadan sonra o videoda kilide dokunulmuyor: kalite
+    // dusebiliyor ama video oynuyor. Baska videoda kilit yine normal.
+    var MAX_ERRORS = 2;
+    var SOUND_WINDOW = 20000;
+    var audible = null;      // { player, id, at }
+    NS.mediaErrors = 0;      // tani
+    NS.soundRestored = 0;    // tani
+
+    function onMediaError(video) {
+        var player = playerOf(video);
+        if (!player || !video.error) return;
+        NS.mediaErrors++;
+        if (video.error.code === 3 && lock.locked && lock.player === player) lock.errors++;
+        audible = null;
+        if (!adShowing() && !video.muted &&
+            typeof player.isMuted === 'function' && !player.isMuted()) {
+            audible = { player: player, id: videoIdOf(player), at: Date.now() };
+        }
+    }
+
+    function restoreAfterError(video) {
+        var a = audible;
+        if (!a || adShowing()) return;
+        audible = null;
+        if (playerOf(video) !== a.player || videoIdOf(a.player) !== a.id ||
+            Date.now() - a.at > SOUND_WINDOW) return;
+        if (a.player.isMuted() && typeof a.player.unMute === 'function') {
+            a.player.unMute();
+            NS.soundRestored++;
+        }
+    }
+
     // --- Takili kalan oynatici (1.40) -------------------------------------------
     //
     // Telefonda iki kez olculdu: oynatici "yukleniyor" (durum 3) gosteriyor,
@@ -2009,6 +2061,14 @@
     var STUCK_COOLDOWN = 15000;
     var stuck = { t: -1, since: 0, last: 0, returned: false };
     NS.stuckNudges = 0;   // tani
+
+    // 1.46: takilmalar cevirince de goruluyor (oynatici medyayi kendisi
+    // yeniden yukluyor). Cevirmeden sonraki 20 sn'de de 1,5 sn yetiyor.
+    var TURN_WINDOW = 20000;
+    var turnedAt = 0;
+    if (typeof window.addEventListener === 'function') {
+        window.addEventListener('orientationchange', function () { turnedAt = Date.now(); }, true);
+    }
 
     function bufferedAhead(video) {
         try {
@@ -2036,7 +2096,8 @@
         if (!frozen) { stuck.since = 0; stuck.returned = false; return; }
         var now = Date.now();
         if (!stuck.since) { stuck.since = now; return; }
-        if (now - stuck.since < (stuck.returned ? STUCK_RETURN_MS : STUCK_MS) ||
+        var quick = stuck.returned || (turnedAt && now - turnedAt < TURN_WINDOW);
+        if (now - stuck.since < (quick ? STUCK_RETURN_MS : STUCK_MS) ||
             now - stuck.last < STUCK_COOLDOWN) return;
         stuck.since = 0;
         stuck.returned = false;
@@ -2068,7 +2129,7 @@
             // Kilit oynaticida kaliyor (izleme sayfasindan gelindiyse); kilitsiz
             // istek tamponu bosaltmiyor, yani birakmak kesinti yapmiyor.
             if (lock.locked && lock.player === player) {
-                lock = { player: null, id: '', level: '', locked: false };
+                lock = { player: null, id: '', level: '', locked: false, errors: 0 };
                 try { player.setPlaybackQualityRange('auto', 'auto'); } catch (e) { /* yoksay */ }
                 NS.qualityLast = 'birakildi (' + (onShortsPage() ? 'shorts' : 'onizleme') + ')';
             }
@@ -2084,7 +2145,9 @@
 
         var target = targetQuality(levels, id);
         if (!target) return;
-        if (lock.locked && lock.player === player && lock.id === id && lock.level === target) {
+        var same = lock.locked && lock.player === player && lock.id === id;
+        if (same && lock.errors >= MAX_ERRORS) return;
+        if (same && lock.level === target) {
             if (reason !== 'yeniden kilit' || !droppedBelow(player, target) ||
                 (relocks[id] || 0) >= MAX_RELOCK) return;
             remember(relocks, relockOrder, id, (relocks[id] || 0) + 1);
@@ -2096,7 +2159,7 @@
         } catch (e) {
             return;
         }
-        lock = { player: player, id: id, level: target, locked: true };
+        lock = { player: player, id: id, level: target, locked: true, errors: same ? lock.errors : 0 };
         // Kilit tamponu bosaltabiliyor; ardindan gelen bekleme takilma sayilmasin.
         stall.ignoreUntil = Date.now() + 5000;
         NS.qualityLocks++;
@@ -2205,6 +2268,10 @@
             case 'playing':
                 stallEnded(video);
                 safeApply('', video);
+                restoreAfterError(video);
+                break;
+            case 'error':
+                onMediaError(video);
                 break;
             }
         } catch (e) {
@@ -2215,7 +2282,7 @@
     // Medya olaylari kabarcik yapmiyor: yakalama asamasinda dinleniyor.
     // Yon ve tam ekran degisimi BILINCLI olarak dinlenmiyor: kalite yonle
     // degismiyor (yukaridaki "Neden yon degisince..." aciklamasi).
-    ['loadstart', 'loadedmetadata', 'seeking', 'waiting', 'playing'].forEach(function (type) {
+    ['loadstart', 'loadedmetadata', 'seeking', 'waiting', 'playing', 'error'].forEach(function (type) {
         document.addEventListener(type, onMediaEvent, true);
     });
 
